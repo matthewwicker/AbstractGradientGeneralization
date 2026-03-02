@@ -1,0 +1,188 @@
+\section{Preliminaries}\label{sec:Preliminaries}
+
+\subsection{Setup and notation}
+
+Let $\D$ be a distribution over examples $z \in \Z$.
+Let $S = (z_1, \dots, z_m) \sim \D^m$ be a training sample of size $m$, and let $A$ denote a (possibly randomized) learning algorithm that maps a dataset to model parameters $w_S := A(S)$.
+We consider a bounded loss function $\ell(w, z) \in \mathbb{R}$ and define the population and empirical risks as
+\begin{equation*}
+    R(w) := \E_{z \sim \D}\!\left[\ell(w, z)\right],
+    \quad
+    R_S(w) := \frac{1}{m} \sum_{i=1}^{m} \ell(w, z_i).
+\end{equation*}
+For a replacement value $u \in \Z$ and index $i \in [m]$, define the \emph{replaced dataset}
+\begin{equation}
+    S^{(i \leftarrow u)} := (z_1, \dots, z_{i-1}, u, z_{i+1}, \dots, z_m),
+\end{equation}
+with corresponding parameters $w_{S^{(i \leftarrow u)}} := A(S^{(i \leftarrow u)})$.
+
+\iffalse
+\subsection{Stability and generalization}
+
+We define the per-test-point, index-averaged one-point replacement stability as
+\begin{equation}\label{eq:gSz}
+    g_S(z) := \frac{1}{m} \sum_{i=1}^{m} \sup_{u \in \Z} \Big( \ell(w_S, z) - \ell(w_{S^{(i \leftarrow u)}}, z) \Big).
+\end{equation}
+Under standard measurability assumptions, this quantity controls the expected generalization gap:
+\begin{equation}\label{eq:stab_to_gen}
+    \E\!\left[R(w_S) - R_S(w_S) \mid S\right] \le \E_{z \sim \D}\!\left[g_S(z)\right].
+\end{equation}
+Hence, it suffices to upper-bound $g_S(z)$ and estimate the expectation over $z \sim \D$.
+\fi
+
+\subsection{Abstract Gradient Training}\label{sec:agt}
+
+Abstract Gradient Training (AGT)~\citep{ sosnin2025abstract} is a framework for computing sound upper bounds on the sensitivity of gradient-based learning algorithms to changes in the training data.
+AGT operates by tracking \emph{interval bounds} on the reachable set of model parameters throughout the entire training trajectory.
+
+\paragraph{Clamped SGD.} The sole assumption that we introduce is post-hoc gradient clamping.
+AGT requires gradient clamping to ensure bounded per-sample gradient contributions.
+At iteration $t$, given learning rate $\alpha_t$ and training set $S$, the full-batch clamped SGD update is
+\begin{equation}\label{eq:clamped_sgd}
+    w_{t+1} = w_t - \alpha_t \cdot \frac{1}{m} \sum_{i=1}^{m} \clip_{[-\gamma, \gamma]}\!\left(\nabla_w \ell(w_t, z_i)\right),
+\end{equation}
+where $\clip_{[-\gamma, \gamma]}(\cdot)$ denotes elementwise clamping to $[-\gamma, \gamma]$ and $\gamma > 0$ is the clipping threshold.
+This ensures that each per-sample gradient contribution is bounded: $\|\clip_{[-\gamma,\gamma]}(g)\|_\infty \le \gamma$. 
+
+\paragraph{Interval bound propagation through training.}
+\iffalse
+Consider a dataset $S$ and its neighbour $S^{(i \leftarrow u)}$, differing in only the $i$-th example.
+Under clamped SGD, the gradient contribution of each unmodified sample $z_j$ ($j \neq i$) is identical across both runs, while the adversary controls the gradient contributed by the $i$-th sample, which lies in $[-\gamma, \gamma]^d$ by the clipping constraint.
+AGT soundly tracks the resulting reachable parameter set $[w^l_t, w^u_t] \supseteq \{w_{S^{(i \leftarrow u)}, t} : u \in \Z\}$ at each step $t$ by maintaining and propagating elementwise lower and upper bounds on the model parameters.
+
+Concretely, at each training step, AGT performs two processes in parallel:
+\begin{itemize}
+    \item \textbf{Nominal training}: standard clamped SGD updating the nominal parameters $w_t$.
+    \item \textbf{Bound propagation}: interval arithmetic over the descent direction, computing the worst-case parameter bounds $[w^l_t, w^u_t]$ under all possible single-point replacements.
+\end{itemize}
+\fi 
+We will be interested in understanding the stability of learning algorithms $A$ to replacement of a single dataset point. To do so, we consider computing the set of all possible updates to the model parameters given a single change to the current batch (for each observed batch). Denoting our initialization point, $w^{0} \in \mathbb{R}^{p}$, for the first batch we seek to compute the largest and smallest updates (i.e., the largest and smallest gradients that can be achieved by changing a single point in the batch) we will denote this with an elementwise interval: $[d^l, d^u]$, that is, $d^l_i < d_i < d^u_i$ where $d_i$ is the $i^{th}$ coordinate of the update. We note that this produces an interval over all possible values for $w^{1}$, i.e.,  $w^{1} \in [w^{0} - \alpha d^{u}, w^{0} - \alpha d^{l}]$ (assuming a strictly positive learning rate $\alpha$). Dealing with the fact that our parameters are now intervals is described in detail in \cite{sosnin2025abstract} and we reference interested readers to that text.
+
+Here, we will detail how we compute lower- and upper-bounds on the gradient updates. This is done by replacing the largest gradient contributions with $-\gamma$ (the global minimum contribution) for the lower bound and replacing the smallest gradient contributions with $\gamma$ (the global minimum contribution). We perform this replacement on an element-wise bases to ensure that we soundly over-approximate the true lower- and upper-bounds. This elementwise substitution is given by the \emph{Sum of Elementwise Max/Min} ($\SEMax$ / $\SEMin$) operators.  Given per-sample gradient bounds $\{g_{i,j}\}_{i=1}^m$ at parameter coordinate $j$, $\SEMax_{m-1}$ selects the sum of the $m-1$ smallest upper-bound gradients while $\SEMin_{m-1}$ analogously selects the sum of the $m-1$ largest lower-bound gradients. The closed form the the elementwise substitution is then::
+\begin{align}
+    d^l_j &= \frac{1}{m}\left(\SEMin_{m-1}(g^l_{1:m, j}) - \gamma\right), \\
+    d^u_j &= \frac{1}{m}\left(\SEMax_{m-1}(g^u_{1:m, j}) + \gamma\right).
+\end{align}
+The parameter bounds are then updated as
+$w^l_{t+1, j} = w^l_{t, j} - \alpha_t \cdot d^u_j$ and $w^u_{t+1, j} = w^u_{t, j} - \alpha_t \cdot d^l_j$,
+where the upper bound on the descent direction is subtracted from the lower bound on the parameters (and vice versa) to maintain a sound over-approximation.
+
+\paragraph{Stability certificates from AGT.}
+After $T$ steps of training, the AGT algorithm computes a \textit{valid parameter-space bound} on the final. Formally this can be defined as follows: 
+\begin{definition}\textit{Valid Parameter-Space Bounds}
+An interval $[w^l, w^u]$ is a \textit{valid parameter-space bound} if $\forall u \in \mathcal{Z}, \forall i \in [m]$, $A(S^{(i \gets u)}) \in [w^l, w^u]$.
+\end{definition}
+Satisfying the above definition implies that $[w^l_T, w^u_T]$ encode the reachable set of models under any single-point replacement after $T$ iterations -- we will omit the $T$ throughout for brevity. 
+
+Finally, given an input $z$ and the output parameter set from AGT, we can use interval bound propagation (IBP) through the network to compute output bounds $[f^l(z), f^u(z)]$ that formally lower- and upper-bound the outputs of the model on $z$ for any parameter in the set $[w^l, w^u]$. In turn, this provides a sound upper bound on the per-test-point stability:
+\begin{equation}\label{eq:agt_eps1}
+    \epsilon_1^{\mathrm{AGT}}(S; z) \ge \max_{i \in [m]} \sup_{u \in \Z} \Big( \ell(w_S, z) - \ell(w_{S^{(i \leftarrow u)}}, z) \Big).
+\end{equation}
+
+
+\subsection{Uniform Stability Generalization Certificates}\label{sec:agb_gen}
+
+We now show how the AGT parameter-space bounds yield concrete generalization certificates. We first recall the classical framework of Hardt, Recht, and Singer (HRS)~\citep{hardt2016train}, and then present the AGT alternative that avoids the restrictive assumptions of analytical stability bounds.
+
+\paragraph{Uniform stability and generalization.}
+A learning algorithm $A$ is said to be \emph{$\epsilon_{\mathrm{unif}}$-uniformly stable} if for all neighbouring datasets $S, S^{(i \leftarrow u)}$ differing in a single example, and for all test points $z \in \Z$,
+\begin{equation}\label{eq:unif_stab}
+    \sup_{z \in \Z} \left|\ell(A(S), z) - \ell(A(S^{(i \leftarrow u)}), z)\right| \le \epsilon_{\mathrm{unif}}.
+\end{equation}
+From this, the expected generalization gap is bounded as~\citep{hardt2016train}:
+\begin{equation}\label{eq:hrs_gen}
+    \E_{S}\!\left[R(A(S)) - R_S(A(S))\right] \le \epsilon_{\mathrm{unif}}.
+\end{equation}
+
+\paragraph{Analytical HRS bounds.}
+For SGD on an $L$-Lipschitz, $\beta$-smooth convex loss with constant step size $\alpha \le 2/\beta$, \citet{hardt2016train} show:
+\begin{equation}\label{eq:hrs_bound}
+    \epsilon_{\mathrm{unif}} \le \frac{2 T \alpha L^2}{m},
+\end{equation}
+where $T$ is the number of SGD steps and $m$ the training set size. To obtain a high-probability bound for a specific draw of $S$, one can apply McDiarmid's inequality:
+\begin{equation}\label{eq:hrs_hp}
+    R(A(S)) - R_S(A(S)) \le \frac{2T\alpha L^2}{m} + \sqrt{\frac{\log(1/\delta)}{2m}},
+\end{equation}
+with probability at least $1 - \delta$ over $S \sim \D^m$.
+
+\paragraph{AGT for assumption-free uniform stability.}
+
+The AGT framework allows an alternate, instance-specific route to computing this generalization quantity. In our preliminaries, we discussed the ability of AGT to compute the input-specific stability of a learning algorithm (recalled verbatim here):
+\begin{equation*}
+    \epsilon_1^{\mathrm{AGT}}(S; z) \ge \max_{i \in [m]} \sup_{u \in \Z} \Big( \ell(w_S, z) - \ell(w_{S^{(i \leftarrow u)}}, z) \Big).
+\end{equation*}
+However, bounding the uniform stability of an algorithm requires us to compute the worst-case input-specific stability, formally we have the bound: 
+\begin{equation}
+    \epsilon_{\mathrm{unif}} \leq \sup_{z^\star \in Z} \, \epsilon_1^{\mathrm{AGT}}(S; z^\star).
+\end{equation}
+In practice, computing this global optimization is challenging, but has been completed in prior certification works e.g., for individual fairness \cite{benussi2022individual}. Practically, we take a very simple approach to computing these bounds: we exhaust the input space. While this restricts us to applications with low-dimensional inputs, it does allow us to practically demonstrate the soundness and dynamics of our approach to uniform stability generalization guarantees. 
+
+\subsection{Data-Dependent Stability Generalization Certificates}\label{sec:agb_dd}
+
+The uniform stability framework of the previous section treats the test point $z$ as adversarial, requiring a supremum over the entire input space $\Z$.
+This is conservative: in practice, the stability of a trained model varies substantially across the input domain, and many test points may be highly stable even when the worst case is not.
+\emph{Data-dependent} stability bounds address this by measuring stability at the actual data distribution rather than at worst-case inputs.
+
+\paragraph{On-average stability.}
+\citet{kuzborskij2018data} introduce a notion of \emph{on-average stability} that replaces the worst-case supremum with an expectation over the data distribution. Formally, they bound the expected generalization gap via
+\begin{equation}\label{eq:kl_on_avg}
+    \E_{S}\!\left[R(A(S)) - R_S(A(S))\right] \le \epsilon(\D, w_1),
+\end{equation}
+where $\epsilon(\D, w_1)$ is an on-average stability coefficient that depends on the data distribution $\D$ and the initialization $w_1$.
+
+\paragraph{Convex losses (KL Theorem 3).}
+For convex, $\beta$-smooth, $L$-Lipschitz losses with step sizes $\alpha_t = c / \sqrt{t}$ satisfying $\alpha_t \le 1/\beta$, \citeauthor{kuzborskij2018data} show:
+\begin{equation}\label{eq:kl_convex}
+    \epsilon(\D, w_1) \le \sqrt{c \cdot (R(w_1) - R^\star)} \cdot \frac{4 \, T^{1/4}}{m} + \frac{c \, \sigma \, \sqrt{T}}{m},
+\end{equation}
+where $R(w_1)$ is the population risk at initialization, $R^\star = \inf_w R(w)$ is the optimal risk, and $\sigma^2$ is the variance of the stochastic gradient noise. For full-batch training ($\sigma = 0$), the second term vanishes.
+
+\paragraph{Non-convex losses (KL Theorem 4).}
+For non-convex losses that are $L$-Lipschitz, $\beta$-smooth, and have $\rho$-Lipschitz Hessians, with step sizes $\alpha_t = c/t$, the bound becomes:
+\begin{equation}\label{eq:kl_nonconvex}
+    \epsilon(\D, w_1) \le \frac{1 + \frac{1}{c\tilde{\gamma}}}{m} \cdot \left(2cL^2\right)^{\frac{1}{1+c\tilde{\gamma}}} \cdot \left(\hat{R}(A_S) \cdot T\right)^{\frac{c\tilde{\gamma}}{1+c\tilde{\gamma}}},
+\end{equation}
+where $\hat{R}(A_S)$ is the empirical risk at convergence and $\tilde{\gamma}$ is a \emph{data-dependent curvature parameter}:
+\begin{align}\label{eq:kl_gamma}
+    \tilde{\gamma} &= \min\!\left\{\beta, \;\; \E_{z \sim \D}\!\left[\|\nabla^2 f(w_1, z)\|_2\right] + \Delta^\star\right\},\\
+    \Delta^\star &= \rho \cdot \left(c\sigma + \sqrt{c(R(w_1) - R^\star)}\right).
+\end{align}
+%When the initialization lies in a flat region of the loss landscape (small Hessian spectral norm), $\tilde{\gamma} \ll \beta$ and the bound is substantially tighter than its worst-case ($\tilde{\gamma} = \beta$) instantiation. However, the bound still requires knowledge of the global Lipschitz constant $L$, the Hessian-Lipschitz constant $\rho$, and imposes a step-size constraint $c \le \min(1/\beta, \, 1/(4(2\beta \ln T)^2))$, which can be restrictive in practice.
+
+\paragraph{AGB data-dependent certificates.}
+As with uniform stability, the AGT framework offers an alternative data-dependent generalization bound that avoids the need for smoothness constants and step-size restrictions entirely. The key insight is that AGT's valid parameter-space bounds $[w^l, w^u]$ allow us to evaluate stability directly at specific validation points, rather than requiring global analytical bounds.
+
+Given a validation set $V = (z'_1, \dots, z'_n) \sim \D^n$ and the AGT parameter bounds $[w^l, w^u]$, we evaluate stability at each labeled validation point. In particular, this can be done by simply evaluating the average of our input-specific stability measures $\epsilon_1^{\mathrm{AGT}}(S; z)$: 
+\begin{equation}
+    \epsilon(\D, w_1) \leq \left(\dfrac{1}{n} \sum_{i=1}^{n}\epsilon_1^{\mathrm{AGT}}(S; z'_i)\right) + C_{\epsilon, \delta}
+\end{equation}
+The $C_{\epsilon, \delta}$ in the above bound is a constant that corrects for the fact that we are using a finite-sample estimate. We can derive such an estimate using Hoeffding's inequality under the assumption that our loss $\ell$ is bounded in the interval $[a, b]$ almost surely: 
+\begin{equation}\label{eq:agb_dd_gen}
+C_{\epsilon, \delta} \leq (b-a)\sqrt{\frac{\ln(1/\delta)}{2N}}
+\end{equation}
+
+
+\subsection{Pointwise Uniform Stability Generalization Certificates}\label{sec:pointwise}
+
+The previous two sections considered uniform stability (worst-case over all indices $i$ and all test points $z$) and data-dependent stability (average over $z \sim \D$). A natural intermediate notion, introduced by \citet{fan2024high}, is \emph{pointwise uniform stability}, which retains the worst-case over test points but allows the stability parameter to vary across training indices.
+
+\paragraph{Pointwise uniform stability.}
+An algorithm $A$ is said to be $\boldsymbol{\beta}$-\emph{pointwise uniformly stable} in function values, with $\boldsymbol{\beta} = (\beta_1, \dots, \beta_m)$, if for all $i \in [m]$ and all datasets $S, S^{(i)}$ differing only in the $i$-th example:
+\begin{equation}\label{eq:pw_stab}
+    \sup_{z \in \Z} \left|\ell(A(S), z) - \ell(A(S^{(i)}), z)\right| \le \beta_i.
+\end{equation}
+This is strictly weaker than the standard $\epsilon_{\mathrm{unif}}$-uniform stability of \cref{eq:unif_stab}, which requires a single $\beta = \max_i \beta_i$ for all indices. In practice, not all training points contribute equally to the model's sensitivity: some datapoints are visited more frequently by the stochastic optimizer, or contribute larger gradients, and thus have a larger effect on the output when replaced.
+
+\paragraph{Generalization bound.}
+\citet{fan2024high} show that pointwise uniform stability yields an almost optimal high-probability generalization bound. For a bounded loss $|\ell(A(S), z)| \le M$, with probability at least $1-\delta$:
+\begin{equation}\label{eq:pw_gen}
+    \left|R(A(S)) - R_S(A(S))\right| \lesssim \frac{M \log^{1/2}(1/\delta)}{\sqrt{m}} + \left(\frac{1}{m}\sum_{i=1}^{m} \beta_i^2\right)^{\!1/2} \log m \cdot \log(1/\delta).
+\end{equation}
+The key term is the root-mean-square (RMS) of the per-index stabilities $(\frac{1}{m}\sum_i \beta_i^2)^{1/2}$, which is always at most $\max_i \beta_i$ and can be substantially smaller when stability varies across indices. For SGD on convex, $L$-smooth, $G$-Lipschitz losses with constant step size $\eta \le 2/L$, \citeauthor{fan2024high} establish that the per-index stability $\beta_i$ depends on how many times index $i$ is visited during training, yielding a tighter RMS stability than the worst-case uniform bound.
+
+\paragraph{AGT pointwise stability certificates.}
+The AGT framework provides a natural mechanism for computing pointwise stability certificates. Because the clamped SGD update and the SEMax/SEMin bound propagation are performed per-sample, AGT can in principle compute separate parameter bounds $[w^l_i, w^u_i]$ for each training index $i \in [m]$, corresponding to the reachable set when only the $i$-th sample is replaced. Each per-index bound then yields a per-index stability certificate:
+\begin{equation}\label{eq:agt_pw}
+    \beta_i^{\mathrm{AGT}} \ge \sup_{z \in \Z} \left|\ell(A(S), z) - \ell(A(S^{(i)}), z)\right|.
+\end{equation}
+The generalization certificate is then obtained by substituting the per-index AGT bounds into Eq.~\eqref{eq:pw_gen}. In practice, we compute the single ``merged'' bound $[w^l, w^u]$ that simultaneously over-approximates all single-index replacements (as described in \cref{sec:agt}), which yields $\beta_i^{\mathrm{AGT}} = \beta^{\mathrm{AGT}}$ for all $i$ and recovers the uniform stability certificate of \cref{sec:agb_gen}. However, the pointwise framework motivates a finer-grained analysis: by tracking which samples contribute most to the parameter bounds, one could selectively tighten the certificates for low-impact indices, potentially yielding significantly smaller RMS stability and thus tighter generalization bounds.

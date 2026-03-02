@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Pytest
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Reference papers (too large for git)
+Paper0.pdf
+Paper3.pdf
+Paper3a.pdf
+Paper3a_markdown_package/
+
+# AI assistant metadata
+AI_SETUP.md
+AI_understanding.md
+MAJOR_REFACTOR.md
+.gemini/
+.agents/
